@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lotus Duel — a tiny lane card game</title>
+<style>
+:root{--bg:#101827;--panel:#1a2740;--panel2:#223354;--ink:#f4f1e6;--muted:#aebbd2;--gold:#f2c14e;--teal:#39c2a5;--red:#e95d6a;--blue:#5aa7ff}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 600px at 50% -10%,#2a4472,var(--bg));color:var(--ink);min-height:100vh}
+.wrap{max-width:1060px;margin:0 auto;padding:18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:30px;letter-spacing:.5px}h1 span{color:var(--gold)}
+.sub{color:var(--muted);margin-top:4px;max-width:680px;line-height:1.45}
+button{font:inherit;border:0;border-radius:10px;padding:10px 16px;background:var(--gold);color:#231a00;font-weight:700;cursor:pointer}
+button.secondary{background:var(--panel2);color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}
+.score{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;margin:16px 0}
+.fighter{background:rgba(26,39,64,.92);border:1px solid #334a75;border-radius:16px;padding:14px}
+.fighter.enemy{text-align:right}.name{font-weight:800;font-size:18px}.hp{font-size:28px;font-weight:900}.bar{height:10px;background:#0b1220;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--gold));transition:width .35s}.enemy .bar i{background:linear-gradient(90deg,var(--red),#ff9a62)}
+.mid{align-self:center;text-align:center;color:var(--muted)}.mid b{color:var(--ink);font-size:20px}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.lane{background:rgba(26,39,64,.78);border:1px solid #2e4470;border-radius:16px;padding:12px;min-height:218px}
+.lane h3{margin:0 0 10px;text-align:center;color:var(--muted);font-size:13px;letter-spacing:2px;text-transform:uppercase}
+.slot{min-height:74px;border:1.5px dashed #3a5484;border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;margin:8px 0;color:var(--muted)}
+.slot.filled{border-style:solid;color:var(--ink);background:linear-gradient(160deg,#2b4168,#1c2c4b)}
+.slot.mine.filled{background:linear-gradient(160deg,#17483f,#1c2c4b);border-color:var(--teal)}
+.slot.theirs.filled{border-color:var(--red)}
+.unit{font-size:28px}.unitname{font-weight:800}.stats{font-size:13px;color:var(--muted)}
+.hand{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:14px}
+.card{background:linear-gradient(165deg,#fff8df,#f2d492);color:#2a2105;border-radius:16px;padding:14px;text-align:left;min-height:150px;box-shadow:0 10px 24px rgba(0,0,0,.25);transition:transform .15s,outline .15s}
+.card:hover:not(:disabled){transform:translateY(-4px)}.card.selected{outline:4px solid var(--teal)}
+.card .icon{font-size:34px}.card .cname{font-weight:900;font-size:17px;margin:4px 0}.card .desc{font-size:13px;line-height:1.4;color:#5b4b1d}.cost{display:inline-block;background:#2a2105;color:var(--gold);border-radius:99px;padding:2px 9px;font-weight:800;font-size:13px}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+#log{background:rgba(11,18,32,.75);border:1px solid #2e4470;border-radius:14px;padding:12px 16px;margin-top:14px;min-height:54px;line-height:1.55}
+details{margin-top:14px;color:var(--muted);line-height:1.55}summary{cursor:pointer;color:var(--ink);font-weight:700}
+@media(max-width:700px){.board{grid-template-columns:1fr}.score{grid-template-columns:1fr}.mid{order:-1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div><h1>🪷 Lotus <span>Duel</span></h1><div class="sub">A 3-lane card duel. Spend energy, out-read the AI, and break through empty lanes to hit the rival directly. First to drop the other to 0 HP wins — or lead after round 8.</div></div>
+<button class="secondary" id="restart">↻ New game</button>
+</header>
+
+<section class="score" aria-label="score">
+<div class="fighter"><div class="name">You</div><div class="hp"><span id="php">20</span> HP</div><div class="bar"><i id="pbar" style="width:100%"></i></div><div class="stats">⚡ Energy <b id="energy">3</b></div></div>
+<div class="mid">ROUND<br><b id="round">1 / 8</b><br><span id="phase">Pick a card, then a lane</span></div>
+<div class="fighter enemy"><div class="name">Rival AI</div><div class="hp"><span id="ehp">20</span> HP</div><div class="bar"><i id="ebar" style="width:100%"></i></div><div class="stats">Cards in hand: <b id="ehand">4</b></div></div>
+</section>
+
+<main class="board" id="board" aria-label="battle lanes"></main>
+<section class="hand" id="hand" aria-label="your hand"></section>
+<div class="controls"><button id="end">End turn ▶</button><span class="sub" id="hint">Tip: a unit in an empty opposing lane deals its attack straight to the rival.</span></div>
+<div id="log" role="status" aria-live="polite"></div>
+<details><summary>How to play</summary>
+<p>Each round you gain energy (round number + 2, max 8) and draw up to 4 cards. Click a card, then click one of your empty lane slots to play it. Units stay on the board. When you end your turn, the AI plays, then every lane fights: opposing units deal their attack to each other at the same time; a unit facing an empty lane hits the rival hero. Guard units take 2 less damage. Swift units deal +2 damage to heroes. After round 8, higher HP wins.</p>
+</details>
+</div>
+<script>
+"use strict";
+const DECK=[
+ {name:"Sprout Sprite",icon:"🌱",cost:1,atk:2,hp:2,desc:"Cheap and cheerful."},
+ {name:"Pond Turtle",icon:"🐢",cost:2,atk:1,hp:6,guard:true,desc:"Guard: takes 2 less damage."},
+ {name:"Ember Fox",icon:"🦊",cost:2,atk:3,hp:2,desc:"All bite, no bark."},
+ {name:"Lotus Knight",icon:"🪷",cost:3,atk:3,hp:5,desc:"Balanced and brave."},
+ {name:"Storm Koi",icon:"🐟",cost:3,atk:4,hp:3,swift:true,desc:"Swift: +2 damage to heroes."},
+ {name:"Stone Golem",icon:"🗿",cost:4,atk:3,hp:9,guard:true,desc:"Guard: takes 2 less damage."},
+ {name:"Moon Owl",icon:"🦉",cost:4,atk:5,hp:4,desc:"Sees every opening."},
+ {name:"Dragon Carp",icon:"🐉",cost:5,atk:6,hp:6,swift:true,desc:"Swift: +2 damage to heroes."}
+];
+let S;
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function draw(side){while(side.hand.length<4){if(!side.deck.length)side.deck=shuffle(DECK.map(c=>({...c})));side.hand.push(side.deck.pop())}}
+function newGame(){
+ S={round:1,over:false,selected:null,
+  p:{hp:20,energy:3,hand:[],deck:shuffle(DECK.map(c=>({...c}))),lanes:[null,null,null]},
+  e:{hp:20,energy:3,hand:[],deck:shuffle(DECK.map(c=>({...c}))),lanes:[null,null,null]}};
+ draw(S.p);draw(S.e);log("Round 1 — pick a card, then click one of your empty lanes. Or just end turn to pass.");render();
+}
+function log(t){document.getElementById("log").textContent=t}
+function unitHTML(u){return `<div><div class="unit">${u.icon}</div><div class="unitname">${u.name}</div><div class="stats">⚔️ ${u.atk} &nbsp; ❤️ ${u.hp}${u.guard?" &nbsp; 🛡️ Guard":""}${u.swift?" &nbsp; 💨 Swift":""}</div></div>`}
+function render(){
+ document.getElementById("php").textContent=Math.max(0,S.p.hp);
+ document.getElementById("ehp").textContent=Math.max(0,S.e.hp);
+ document.getElementById("pbar").style.width=Math.max(0,S.p.hp/20*100)+"%";
+ document.getElementById("ebar").style.width=Math.max(0,S.e.hp/20*100)+"%";
+ document.getElementById("energy").textContent=S.p.energy;
+ document.getElementById("ehand").textContent=S.e.hand.length;
+ document.getElementById("round").textContent=Math.min(S.round,8)+" / 8";
+ const board=document.getElementById("board");board.innerHTML="";
+ ["Left","Center","Right"].forEach((label,i)=>{
+  const lane=document.createElement("div");lane.className="lane";
+  lane.innerHTML=`<h3>${label} lane</h3>`;
+  const theirs=document.createElement("div");theirs.className="slot theirs"+(S.e.lanes[i]?" filled":"");
+  theirs.innerHTML=S.e.lanes[i]?unitHTML(S.e.lanes[i]):"Rival slot";
+  const mine=document.createElement("button");mine.type="button";
+  mine.className="slot mine"+(S.p.lanes[i]?" filled":"");
+  mine.style.width="100%";mine.style.fontWeight="400";
+  mine.innerHTML=S.p.lanes[i]?unitHTML(S.p.lanes[i]):(S.selected!==null?"▶ Play here":"Your slot");
+  mine.disabled=S.over||!!S.p.lanes[i]||S.selected===null;
+  mine.onclick=()=>play(i);
+  lane.append(theirs,mine);board.append(lane);
+ });
+ const hand=document.getElementById("hand");hand.innerHTML="";
+ S.p.hand.forEach((c,i)=>{
+  const b=document.createElement("button");b.type="button";
+  b.className="card"+(S.selected===i?" selected":"");
+  b.disabled=S.over||c.cost>S.p.energy;
+  b.innerHTML=`<span class="cost">⚡ ${c.cost}</span><div class="icon">${c.icon}</div><div class="cname">${c.name}</div><div>⚔️ ${c.atk} &nbsp; ❤️ ${c.hp}</div><div class="desc">${c.desc}</div>`;
+  b.onclick=()=>{S.selected=S.selected===i?null:i;render()};
+  hand.append(b);
+ });
+ document.getElementById("end").disabled=S.over;
+}
+function play(lane){
+ const c=S.p.hand[S.selected];if(!c||S.p.lanes[lane]||c.cost>S.p.energy)return;
+ S.p.energy-=c.cost;S.p.lanes[lane]={...c};S.p.hand.splice(S.selected,1);S.selected=null;
+ log(`You played ${c.icon} ${c.name} in the ${["left","center","right"][lane]} lane. ⚡ ${S.p.energy} left — play more or end turn.`);
+ render();
+}
+function aiTurn(){
+ let moves=[];
+ for(let guard=0;guard<10;guard++){
+  const empty=[0,1,2].filter(i=>!S.e.lanes[i]);if(!empty.length)break;
+  const affordable=S.e.hand.map((c,i)=>({c,i})).filter(x=>x.c.cost<=S.e.energy);
+  if(!affordable.length)break;
+  // Prefer answering the player's strongest lane; otherwise open a lane the player left empty.
+  affordable.sort((a,b)=>(b.c.atk+b.c.hp)-(a.c.atk+a.c.hp));
+  const pick=affordable[0];
+  let lane=empty.find(i=>S.p.lanes[i]&&S.p.lanes[i].atk>=3);
+  if(lane===undefined)lane=empty.find(i=>!S.p.lanes[i]);
+  if(lane===undefined)lane=empty[0];
+  S.e.energy-=pick.c.cost;S.e.lanes[lane]={...pick.c};S.e.hand.splice(pick.i,1);
+  moves.push(`${pick.c.icon} ${pick.c.name} (${["left","center","right"][lane]})`);
+ }
+ return moves;
+}
+function fight(){
+ const events=[];
+ for(let i=0;i<3;i++){
+  const a=S.p.lanes[i],b=S.e.lanes[i],lane=["Left","Center","Right"][i];
+  if(a&&b){
+   const dmgToB=Math.max(0,a.atk-(b.guard?2:0)),dmgToA=Math.max(0,b.atk-(a.guard?2:0));
+   a.hp-=dmgToA;b.hp-=dmgToB;
+   events.push(`${lane}: ${a.icon} and ${b.icon} clash (${dmgToB} vs ${dmgToA} damage).`);
+   if(a.hp<=0){events.push(`${a.icon} ${a.name} falls.`);S.p.lanes[i]=null}
+   if(b.hp<=0){events.push(`${b.icon} ${b.name} falls.`);S.e.lanes[i]=null}
+  }else if(a){
+   const dmg=a.atk+(a.swift?2:0);S.e.hp-=dmg;events.push(`${lane}: ${a.icon} breaks through for ${dmg} to the rival!`);
+  }else if(b){
+   const dmg=b.atk+(b.swift?2:0);S.p.hp-=dmg;events.push(`${lane}: ${b.icon} breaks through for ${dmg} to you!`);
+  }
+ }
+ return events;
+}
+function endTurn(){
+ if(S.over)return;
+ const moves=aiTurn();
+ const events=fight();
+ let head=moves.length?`Rival played ${moves.join(", ")}. `:"Rival played nothing. ";
+ if(S.p.hp<=0||S.e.hp<=0||S.round>=8){
+  S.over=true;
+  const verdict=S.e.hp<S.p.hp?"🏆 You win!":S.p.hp<S.e.hp?"💀 Rival wins.":"🤝 Draw.";
+  log(head+events.join(" ")+` ${verdict} Final HP — you ${Math.max(0,S.p.hp)}, rival ${Math.max(0,S.e.hp)}. Hit New game for a rematch.`);
+  document.getElementById("phase").textContent="Game over";render();return;
+ }
+ S.round++;const energy=Math.min(8,S.round+2);
+ S.p.energy=energy;S.e.energy=energy;S.selected=null;draw(S.p);draw(S.e);
+ log(head+(events.join(" ")||"No combat this round.")+` Round ${S.round}: ⚡ ${energy} energy, hand refilled.`);
+ render();
+}
+document.getElementById("end").onclick=endTurn;
+document.getElementById("restart").onclick=newGame;
+newGame();
+</script>
+</body>
+</html>
